@@ -141,6 +141,28 @@ publish to `main` → mark `[✅]`. Counts as of this writing: **14 not started,
 
 ### Significant
 
+**Recent, not yet numbered — goals have a visible timeline, and can be scheduled (APT-157, Dec 2026).**
+   A goal dated in the future used to be stored correctly and loaded by the Goals
+   page, then thrown away at render time: the grid only drew goals matching
+   `runsOn(g, today)`, so there was no way to confirm a scheduled goal had saved.
+   `src/lib/goalPlan.js` now also exports `goalPhase` (running / scheduled /
+   ended / off), `byStartDate` and `nextScheduledGoal`. Clicking any grid cell
+   opens a timeline of every goal for that team-and-metric — this replaced the old
+   `picking` modal, which only appeared on a clash. **+ Add another goal** reuses
+   the existing Edit Goal form, prefilled and with the team/metric shown as text;
+   `editing.__from` carries the originating cell so a save or delete reopens the
+   timeline, and it is deleted from the payload before the upsert ever sees it.
+   ⚠️ Two things worth knowing. First, `applyHistoricalGoals` builds its map with
+   `goalMap[key] = …`, so with two overlapping goals the **last** row returned
+   wins, and `getActiveGoals` has no `.order()` — nothing in the UI should claim
+   which of two overlapping goals reports use, because it is not determined.
+   Second, goals were only ever attached to rows returned by the scorecard view,
+   so a month with no data showed a blank Goal column; `fillMissingGoals` in
+   `AgentPerformance.jsx` now fills placeholder rows. It deliberately leaves
+   `metric_status` alone — `computeRating` only counts `on_track`/`off_track`, so
+   ratings are untouched. The rollup tabs (Quarterly / Half-Year / YTD / Trend)
+   were **not** given the same treatment; that is still APT-146.
+
 **Recent, not yet numbered — people change their own password in the app (APT-156, Nov 2026).**
    `public.app_users` carries `must_change_password boolean NOT NULL` (true for
    newly created people, false for everyone who existed before). `getMyRole` reads

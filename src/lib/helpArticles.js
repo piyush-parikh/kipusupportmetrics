@@ -151,7 +151,54 @@ export const ARTICLES = [
         text:
           'A box reading **n/a** means that metric has been turned off for that team on the Metrics page, so there is no goal to set \u2014 and the Add Goal pop-up will not let you tick that team for it.',
       },
+      {
+        type: 'p',
+        text:
+          'A small blue dot beside a goal means another goal is already booked to take over on a future date. Where a team has no goal running yet but one is booked, the box shows that upcoming value in blue with an arrow, like **\u2192 95%**. A banner at the top counts how many goals across the whole page are waiting to start.',
+      },
       { type: 'shot', id: 'HELP-001', caption: 'The Goals grid: metrics down the side, teams across the top.' },
+
+      { type: 'h2', text: 'Seeing a goal\u2019s full history' },
+      {
+        type: 'p',
+        text:
+          'Click any box in the grid to open that team and metric\u2019s whole timeline. It lists every goal they have ever had, oldest first, with the dates each one covers and a label saying where it sits: **Running now**, **Starts later**, **Ended**, or **Turned off** if someone unticked Active.',
+      },
+      {
+        type: 'p',
+        text:
+          'This is the place to check that a goal you set for a future date really saved \u2014 it appears straight away as **Starts later**, with the date it begins, rather than staying hidden until that day arrives.',
+      },
+      {
+        type: 'p',
+        text:
+          'You can also look ahead on **Agent Performance**: pick the agent, set the Year and Month to the future month, and the Goal column shows the goal that will apply. There will be no Actual figures until that month\u2019s data is loaded, so every row reads No Data and the Overall Rating stays Incomplete \u2014 that is expected.',
+      },
+      {
+        type: 'p',
+        text:
+          'Each month is always scored against whichever goal was running during that month, so adding or ending a goal never changes a report for a month that has already passed.',
+      },
+
+      { type: 'h2', text: 'Setting a goal for a future date or a set period' },
+      {
+        type: 'p',
+        text:
+          'From that same timeline, **+ Add another goal** adds a further goal for the same team and metric. You give it a **Start Date**, and optionally an **End Date**.',
+      },
+      {
+        type: 'list',
+        items: [
+          'Leave the End Date blank and the goal runs from its start date until something replaces it. This is the normal choice \u2014 for example, a new CSAT target from 1 January.',
+          'Fill the End Date in and the goal only runs for that period \u2014 useful for a temporary target covering one quarter or one busy season.',
+        ],
+      },
+      {
+        type: 'callout',
+        variant: 'warning',
+        text:
+          'If you give a goal an End Date and the team already has a goal running, the tool offers to end the old one the day before yours starts \u2014 and warns you that after your end date the team will have no goal at all until you add one. Read that message before clicking OK.',
+      },
 
       { type: 'h2', text: 'When would you add a goal?' },
       { type: 'p', text: 'You will typically add a goal in one of these situations:' },
