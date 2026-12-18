@@ -62,6 +62,40 @@ export function planGoalChange(goals, startDate) {
   }
 }
 
+// APT-157: where a goal sits in time, so the Goals page can show the ones that
+// have not started yet instead of hiding them until the day they take over.
+//
+//   'running'   — in force today
+//   'scheduled' — switched on, but its start date has not arrived
+//   'ended'     — its end date has passed
+//   'off'       — Active unticked, so reports ignore it whatever its dates
+export function goalPhase(goal, today) {
+  if (!goal.active) return 'off'
+  if (goal.effective_end_month && goal.effective_end_month < today) return 'ended'
+  if (goal.effective_start_month && goal.effective_start_month > today) return 'scheduled'
+  return 'running'
+}
+
+// Oldest first, so a team's goals read as a timeline. A blank start date means
+// "has always applied", so it sorts first.
+export function byStartDate(a, b) {
+  const startA = a.effective_start_month || '0000-01-01'
+  const startB = b.effective_start_month || '0000-01-01'
+  if (startA !== startB) return startA < startB ? -1 : 1
+  // Same start date is the clash case; keep it stable by id so the list does
+  // not reshuffle between reloads
+  return String(a.id ?? '') < String(b.id ?? '') ? -1 : 1
+}
+
+// The next goal due to take over, or null. Drives the "a new goal starts on
+// 01/01/2027" marker in the grid.
+export function nextScheduledGoal(goals, today) {
+  const upcoming = goals
+    .filter((g) => goalPhase(g, today) === 'scheduled')
+    .sort(byStartDate)
+  return upcoming[0] ?? null
+}
+
 // Whether two goals cover any of the same dates
 export function overlaps(a, b) {
   const startA = a.effective_start_month || '0000-01-01'
