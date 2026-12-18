@@ -169,16 +169,25 @@ export const ARTICLES = [
         text:
           'This is the place to check that a goal you set for a future date really saved \u2014 it appears straight away as **Starts later**, with the date it begins, rather than staying hidden until that day arrives.',
       },
-      {
-        type: 'p',
-        text:
-          'You can also look ahead on **Agent Performance**: pick the agent, set the Year and Month to the future month, and the Goal column shows the goal that will apply. There will be no Actual figures until that month\u2019s data is loaded, so every row reads No Data and the Overall Rating stays Incomplete \u2014 that is expected.',
-      },
+      { type: 'shot', id: 'HELP-045', caption: 'The timeline for one team and metric: the goal running today, and next year\u2019s goal already booked.' },
       {
         type: 'p',
         text:
           'Each month is always scored against whichever goal was running during that month, so adding or ending a goal never changes a report for a month that has already passed.',
       },
+
+      { type: 'h2', text: 'Looking ahead on a scorecard' },
+      {
+        type: 'p',
+        text:
+          'You can also see an upcoming goal on **Agent Performance**: pick the agent, then set the **Year** and **Month** to the future month. The Goal column shows the goal that will apply to it.',
+      },
+      {
+        type: 'p',
+        text:
+          'There will be no Actual figures until that month\u2019s data is loaded, so every row reads **No Data**, the Overall Rating stays **Incomplete** and the On Track / Off Track counts stay at zero. That is expected \u2014 nothing is scored until the month has happened.',
+      },
+      { type: 'shot', id: 'HELP-047', caption: 'A future month: the goals are shown, but nothing is scored until that month\u2019s data arrives.' },
 
       { type: 'h2', text: 'Setting a goal for a future date or a set period' },
       {
@@ -199,6 +208,7 @@ export const ARTICLES = [
         text:
           'If you give a goal an End Date and the team already has a goal running, the tool offers to end the old one the day before yours starts \u2014 and warns you that after your end date the team will have no goal at all until you add one. Read that message before clicking OK.',
       },
+      { type: 'shot', id: 'HELP-046', caption: 'Adding a further goal for the same team and metric, with its own start and end date.' },
 
       { type: 'h2', text: 'When would you add a goal?' },
       { type: 'p', text: 'You will typically add a goal in one of these situations:' },
@@ -323,8 +333,9 @@ export const ARTICLES = [
       {
         type: 'steps',
         items: [
-          'Click the value in the grid where that metric and team cross.',
-          'Change any field and click **Save**.',
+          'Click the value in the grid where that metric and team cross. The timeline opens.',
+          'Find the goal you want in the list and click **Edit** beside it.',
+          'Change any field and click **Save**. You are put back on the timeline, so you can see the change in place.',
         ],
       },
       {
@@ -333,7 +344,7 @@ export const ARTICLES = [
         text:
           'Editing a goal changes it for **every month it has been running**, including months already reviewed. That is right when the figure was simply typed in wrong. If instead the target has genuinely moved, do not edit the old goal — use **+ Add Goal** with the new figure and a **Starts** date, which ends the old goal for you and leaves past reports alone.',
       },
-      { type: 'shot', id: 'HELP-006', caption: 'Clicking a value in the grid opens that team’s goal.' },
+      { type: 'shot', id: 'HELP-006', caption: 'The Edit Goal form, opened with Edit from the timeline.' },
 
       { type: 'h2', text: 'Stopping vs. deleting a goal' },
       {
@@ -1178,11 +1189,11 @@ export const ARTICLES = [
 // Master list of every screenshot placeholder — used to generate the CSV checklist
 // and so each placeholder has a human-readable description in one place.
 export const HELP_SCREENSHOTS = [
-  { id: 'HELP-001', article: 'How to Use the Goals Section', shows: 'The full Goals page', highlight: 'The whole grid — metrics down the side, teams across the top' },
+  { id: 'HELP-001', article: 'How to Use the Goals Section', shows: 'The full Goals page', highlight: 'The whole grid — metrics down the side, teams across the top, including a cell with the blue "starts later" dot and a cell showing an upcoming goal as "→ 95%"' },
   { id: 'HELP-002', article: 'How to Use the Goals Section', shows: 'Top-right of the Goals page', highlight: 'Point an arrow at the blue "+ Add Goal" button' },
   { id: 'HELP-003', article: 'How to Use the Goals Section', shows: 'The Add Goal pop-up (open it, pick CSAT %)', highlight: 'Show the team checklist with the "now 96%" / "no goal" notes beside each team' },
   { id: 'HELP-004', article: 'How to Use the Goals Section', shows: 'An agent or team scorecard row', highlight: 'Highlight the Goal, Tolerance and On Track/Off Track columns together' },
-  { id: 'HELP-006', article: 'How to Use the Goals Section', shows: 'The Edit Goal pop-up on an existing goal', highlight: 'Point to the red "Delete Goal" button at bottom-left' },
+  { id: 'HELP-006', article: 'How to Use the Goals Section', shows: 'The Edit Goal pop-up, reached with Edit from a goal timeline', highlight: 'Point to the red "Delete Goal" button at bottom-left' },
   { id: 'HELP-007', article: 'How to Use the Metrics Section', shows: 'The full Metrics page', highlight: 'Show the Scored / Additional / Inactive section headings' },
   { id: 'HELP-008', article: 'How to Use the Metrics Section', shows: 'Top of the Metrics page', highlight: 'Point an arrow at the "+ Add Metric" button' },
   { id: 'HELP-009', article: 'How to Use the Metrics Section', shows: 'The Add Metric pop-up (open it)', highlight: 'All fields visible: Metric Name, Key, Unit Type, Direction Good, Display Order' },
@@ -1221,4 +1232,7 @@ export const HELP_SCREENSHOTS = [
   { id: 'HELP-042', article: 'How to Use Metric Adjustments (Custom Goals & Exclusions)', shows: 'A monthly scorecard row on Agent Performance', highlight: 'Point to the Adjust button at the end of the row' },
   { id: 'HELP-043', article: 'How to Use Metric Adjustments (Custom Goals & Exclusions)', shows: 'The Adjust pop-up (open it on any metric)', highlight: 'All fields visible: Custom goal / Exclude options, Goal, Tolerance, Reason, Adjusted By' },
   { id: 'HELP-044', article: 'How to Use Metric Adjustments (Custom Goals & Exclusions)', shows: 'Metric Setup → Notes page', highlight: 'Highlight the Metric Adjustments table below the Supervisor Notes section' },
+  { id: 'HELP-045', article: 'How to Use the Goals Section', shows: 'The goal timeline (click a cell that has a blue dot, e.g. Billing / CSAT %)', highlight: 'Show both rows together — one "Running now" and one "Starts later" with its start date — plus the "+ Add another goal" button' },
+  { id: 'HELP-046', article: 'How to Use the Goals Section', shows: 'The Add Goal pop-up opened with "+ Add another goal" from a timeline', highlight: 'Show the team and metric fixed at the top, and the Start Date and End Date boxes both filled in' },
+  { id: 'HELP-047', article: 'How to Use the Goals Section', shows: 'Agent Performance set to a future month (Year 2027, Month January)', highlight: 'Show the Goal column filled in while Actual reads a dash and every row says No Data, with Overall Rating Incomplete' },
 ]
