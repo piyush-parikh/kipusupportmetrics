@@ -7,13 +7,18 @@ import { buildExclusionIndex, isMetricApplicable } from '../../lib/metricApplica
 import Modal from '../../components/Modal'
 import DateInput from '../../components/DateInput'
 import { formatDateUS } from '../../lib/format'
-import { shiftDay, runsOn, overlaps } from '../../lib/goalPlan'
+import { shiftDay, runsOn, overlaps, goalPhase, byStartDate, nextScheduledGoal } from '../../lib/goalPlan'
 import { useAuth } from '../../lib/useAuth'
 import { toMessage } from '../../lib/errors'
 
 // APT-145: the Goals page is one grid — metrics down the side, teams across the
 // top — showing the goal each team is running today. Clicking a value opens the
 // same Add/Edit Goal form the page has always used.
+//
+// APT-157: clicking a cell now opens that team-and-metric's whole timeline —
+// what ran before, what is running now, and what is booked to start later —
+// and goals can be added for a set period with a start and an end date. A goal
+// dated in the future used to be invisible until the day it took over.
 
 function todayISO() {
   const d = new Date()
@@ -37,7 +42,7 @@ export default function AdminGoals() {
   const [error, setError]     = useState('')
   const [editing, setEditing] = useState(null)
   const [saving, setSaving]   = useState(false)
-  const [picking, setPicking] = useState(null)   // which of several clashing goals to open
+  const [schedule, setSchedule] = useState(null) // APT-157: one cell's goals over time
   const [adding, setAdding]   = useState(null)   // the Add Goal panel
   const [notice, setNotice]   = useState('')
 
@@ -89,6 +94,29 @@ export default function AdminGoals() {
     [grid],
   )
 
+  // APT-157: every goal for a cell, not only the one running today, so the
+  // timeline can show what came before and what is booked to start later
+  const cellGoals = useMemo(() => {
+    const map = {}
+    goals.forEach((g) => {
+      const key = `${g.metric_id}:${g.group_id}`
+      if (!map[key]) map[key] = []
+      map[key].push(g)
+    })
+    Object.values(map).forEach((list) => list.sort(byStartDate))
+    return map
+  }, [goals])
+
+  // Goals waiting to take over, counted for the banner. A team no longer on
+  // the page (or a metric switched off) is left out, so the count always
+  // matches what can actually be clicked into.
+  const scheduledCount = useMemo(() => {
+    const visible = new Set()
+    activeMetrics.forEach((m) => teamCols.forEach((t) => visible.add(`${m.id}:${t.id}`)))
+    return goals.filter((g) =>
+      visible.has(`${g.metric_id}:${g.group_id}`) && goalPhase(g, today) === 'scheduled').length
+  }, [goals, activeMetrics, teamCols, today])
+
   const addingMetric = metrics.find((m) => String(m.id) === String(adding?.metric_id))
 
   // APT-155: in Add Goal, only teams the chosen metric applies to can be
@@ -100,7 +128,25 @@ export default function AdminGoals() {
     .filter((t) => (adding?.teamIds ?? []).some((id) => String(id) === String(t.id))).length
   const addAllTicked = addableTeamCols.length > 0 && addCheckedCount === addableTeamCols.length
 
-  const openGoal = (goal) => setEditing({ ...goal, metrics_groups: undefined, metrics_definitions: undefined })
+  // `from` remembers the timeline this was opened from, so saving or deleting
+  // drops you back into it instead of closing everything
+  const openGoal = (goal, from = null) =>
+    setEditing({ ...goal, metrics_groups: undefined, metrics_definitions: undefined, __from: from })
+
+  // APT-157: a further goal for the same team and metric, with its own start
+  // and end date. Nothing is prefilled but the team, the metric and today's
+  // date — the value is deliberately left blank so nothing is copied by
+  // accident from the goal that is running.
+  const openExtraGoal = (metric, team) => setEditing({
+    group_id: team.id,
+    metric_id: metric.id,
+    goal_value: '',
+    tolerance_value: '',
+    effective_start_month: today,
+    effective_end_month: '',
+    active: true,
+    __from: { metric, team },
+  })
 
   // '+ Add Goal' starts with every team ticked; clicking a dash in the grid
   // starts with only that team, so a single cell is never rolled out by accident
@@ -112,11 +158,18 @@ export default function AdminGoals() {
     teamIds: team ? [team.id] : teamCols.map((t) => t.id),
   })
 
+  // APT-157: a cell with any history at all opens its timeline. A cell that has
+  // never had a goal goes straight to Add, as it always has, so setting a
+  // missing goal is still one click.
   const openCell = (metric, team) => {
-    const list = grid[`${metric.id}:${team.id}`] ?? []
-    if (list.length > 1) { setPicking({ metric, team, list }); return }
-    if (list.length === 1) { openGoal(list[0]); return }
-    openAdd(metric, team)
+    const all = cellGoals[`${metric.id}:${team.id}`] ?? []
+    if (!all.length) {
+      // Nothing to show a timeline for. A User has nothing to add either, so
+      // their click simply does nothing rather than opening an empty window.
+      if (isAdmin) openAdd(metric, team)
+      return
+    }
+    setSchedule({ metric, team })
   }
 
   const saveAdd = async () => {
@@ -150,6 +203,8 @@ export default function AdminGoals() {
     setSaving(true)
     try {
       const payload = { ...editing }
+      const from = payload.__from
+      delete payload.__from          // page state only — never sent to the database
       payload.group_id = Number(payload.group_id)
       payload.metric_id = Number(payload.metric_id)
       payload.goal_value = payload.goal_value !== '' ? Number(payload.goal_value) : null
@@ -177,9 +232,16 @@ export default function AdminGoals() {
           const teamName = teams.find((t) => t.id === payload.group_id)?.group_name ?? 'This team'
           const metricName = metrics.find((m) => m.id === payload.metric_id)?.metric_name ?? 'this metric'
           const endDate = shiftDay(payload.effective_start_month, -1)
+          // APT-157: a goal with an end date only covers a period, so ending
+          // the running goal leaves the team with nothing afterwards. Say so
+          // rather than let it be discovered later.
+          const gapWarning = payload.effective_end_month
+            ? `\n\nNote: this new goal stops on ${formatDateUS(payload.effective_end_month)}. ` +
+              `After that date ${teamName} would have no goal for ${metricName} until you add one.`
+            : ''
           const ok = window.confirm(
             `${teamName} already has a goal running for ${metricName}.\n\n` +
-            `End it on ${formatDateUS(endDate)} so this new goal takes over?\n\n` +
+            `End it on ${formatDateUS(endDate)} so this new goal takes over?${gapWarning}\n\n` +
             `OK — the old goal ends the day before this one starts. Past reports are not changed.\n` +
             `Cancel — both goals are kept, and reports will not know which to use.`,
           )
@@ -194,6 +256,9 @@ export default function AdminGoals() {
 
       await upsertGroupGoal(payload)
       setEditing(null)
+      // APT-157: back to the timeline it was opened from, so the goal just
+      // saved can be seen in place
+      if (from) setSchedule({ metric: from.metric, team: from.team })
       load()
     } catch (e) {
       setError(toMessage(e))
@@ -204,9 +269,11 @@ export default function AdminGoals() {
 
   const deleteGoal = async (id) => {
     if (!window.confirm('Permanently delete this goal? This cannot be undone.')) return
+    const from = editing?.__from
     try {
       await deleteGroupGoal(id)
       setEditing(null)
+      if (from) setSchedule({ metric: from.metric, team: from.team })
       load()
     } catch (e) {
       setError(toMessage(e))
@@ -219,9 +286,7 @@ export default function AdminGoals() {
         <div style={{ flex: 1 }}>
           <h1 className="page-title">Goals</h1>
           <p className="page-subtitle">
-            {isAdmin
-              ? 'Goals active today. Click any value to edit it, or a dash to add one.'
-              : 'Goals active today.'}
+            Goals running today. Click any cell to see its full history and anything due to start later.
           </p>
         </div>
         {isAdmin && <button className="btn btn-primary" onClick={() => openAdd(null, null)}>+ Add Goal</button>}
@@ -237,10 +302,20 @@ export default function AdminGoals() {
         </div>
       )}
 
+      {/* APT-157: a goal dated in the future used to be invisible until the day
+          it started, so there was no way to tell it had saved */}
+      {scheduledCount > 0 && (
+        <div style={{ background: '#eef4ff', border: '1px solid #c7d9f7', borderRadius: 6, padding: '10px 14px', fontSize: 13, marginBottom: 12 }}>
+          <strong>{scheduledCount} goal{scheduledCount === 1 ? ' is' : 's are'} set to start later.</strong>{' '}
+          Cells marked <span style={{ color: '#2563eb', fontWeight: 700 }}>•</span> have a goal waiting to take over.
+          Click one to see the date it begins.
+        </div>
+      )}
+
       {clashCount > 0 && (
         <div style={{ background: '#fff4e5', border: '1px solid #f3cf9a', borderRadius: 6, padding: '10px 14px', fontSize: 13, marginBottom: 12 }}>
-          <strong>{clashCount} goal{clashCount === 1 ? '' : 's'} need attention.</strong>{' '}
-          A team has more than one goal running for the same metric, so reports cannot tell which to use.
+          <strong>{clashCount} goal{clashCount === 1 ? ' needs' : 's need'} attention.</strong>{' '}
+          A team has more than one goal running for the same metric, so reports cannot tell which to use.{' '}
           {isAdmin ? 'Click the ⚠ cells below to sort them out.' : 'An administrator needs to sort them out.'}
         </div>
       )}
@@ -286,44 +361,54 @@ export default function AdminGoals() {
                           </td>
                         )
                       }
+                      // APT-157: a goal booked to start later shows as a dot
+                      // beside the running value — or, where the team has no
+                      // goal yet, as the upcoming value itself, so a goal
+                      // dated in the future is never invisible
+                      const next = nextScheduledGoal(cellGoals[`${m.id}:${t.id}`] ?? [], today)
+                      const nextNote = next
+                        ? `A goal of ${goalText(next.goal_value, m.unit_type)} starts on ${formatDateUS(next.effective_start_month)}.`
+                        : ''
+                      const title = [
+                        clash ? `${list.length} goals are running for this metric`
+                          : g ? `Goal ${goalText(g.goal_value, m.unit_type)}${g.tolerance_value ? ` ±${g.tolerance_value}` : ''}, running since ${formatDateUS(g.effective_start_month)}`
+                          : `No goal running for ${t.group_name}`,
+                        nextNote,
+                        'Click to see this goal over time.',
+                      ].filter(Boolean).join(' ')
+
+                      const body = (
+                        <>
+                          {clash && <span style={{ marginRight: 4 }}>⚠</span>}
+                          {g
+                            ? goalText(g.goal_value, m.unit_type)
+                            : next
+                              ? <span style={{ color: '#2563eb' }}>→ {goalText(next.goal_value, m.unit_type)}</span>
+                              : '—'}
+                          {g && next && (
+                            <span style={{ color: '#2563eb', fontWeight: 700, marginLeft: 4 }}>•</span>
+                          )}
+                        </>
+                      )
+                      const tone = {
+                        fontWeight: g ? 500 : 400,
+                        color: clash ? '#9a6400' : g ? '#1a1a2e' : next ? '#2563eb' : '#c3c9d2',
+                      }
+
                       return (
                         <td key={t.id} style={{ textAlign: 'center', padding: 0 }}>
-                          {isAdmin ? (
-                            <button
-                              onClick={() => openCell(m, t)}
-                              title={
-                                clash ? `${list.length} goals are running for this metric — click to sort out`
-                                  : g ? `Goal ${goalText(g.goal_value, m.unit_type)}${g.tolerance_value ? ` ±${g.tolerance_value}` : ''}, running since ${formatDateUS(g.effective_start_month)}`
-                                  : `No goal — click to add one for ${t.group_name}`
-                              }
-                              style={{
-                                width: '100%', padding: '9px 6px', border: 'none', background: 'transparent',
-                                cursor: 'pointer', font: 'inherit',
-                                fontWeight: g ? 500 : 400,
-                                color: clash ? '#9a6400' : g ? '#1a1a2e' : '#c3c9d2',
-                              }}
-                            >
-                              {clash && <span style={{ marginRight: 4 }}>⚠</span>}
-                              {g ? goalText(g.goal_value, m.unit_type) : '—'}
-                            </button>
-                          ) : (
-                            // APT-149: same value, same colour, nothing to click
-                            <div
-                              title={
-                                clash ? `${list.length} goals are running for this metric`
-                                  : g ? `Goal ${goalText(g.goal_value, m.unit_type)}${g.tolerance_value ? ` ±${g.tolerance_value}` : ''}, running since ${formatDateUS(g.effective_start_month)}`
-                                  : `No goal for ${t.group_name}`
-                              }
-                              style={{
-                                padding: '9px 6px',
-                                fontWeight: g ? 500 : 400,
-                                color: clash ? '#9a6400' : g ? '#1a1a2e' : '#c3c9d2',
-                              }}
-                            >
-                              {clash && <span style={{ marginRight: 4 }}>⚠</span>}
-                              {g ? goalText(g.goal_value, m.unit_type) : '—'}
-                            </div>
-                          )}
+                          {/* APT-149 kept: a User may look at the timeline but
+                              every button inside it is still hidden from them */}
+                          <button
+                            onClick={() => openCell(m, t)}
+                            title={title}
+                            style={{
+                              width: '100%', padding: '9px 6px', border: 'none', background: 'transparent',
+                              cursor: 'pointer', font: 'inherit', ...tone,
+                            }}
+                          >
+                            {body}
+                          </button>
                         </td>
                       )
                     })}
@@ -335,33 +420,105 @@ export default function AdminGoals() {
         )
       )}
 
-      {/* Which of several clashing goals to open */}
-      {picking && isAdmin && (
-        <Modal
-          title={`${picking.metric.metric_name} — ${picking.team.group_name}`}
-          onClose={() => setPicking(null)}
-          footer={<button className="btn btn-secondary" onClick={() => setPicking(null)}>Cancel</button>}
-        >
-          <div style={{ background: '#fff4e5', border: '1px solid #f3cf9a', borderRadius: 6, padding: '10px 12px', fontSize: 12.5, marginBottom: 14 }}>
-            <strong>This team has {picking.list.length} goals running for this metric at the same time.</strong>
-            <div style={{ marginTop: 4 }}>
-              Reports use the first one. Open the ones that should not be running and either set an
-              <strong> End Date</strong> or untick <strong>Active</strong>.
-            </div>
-          </div>
-          {picking.list.map((g, i) => (
-            <div key={g.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid #f0f2f5' }}>
-              <span style={{ fontWeight: 600, minWidth: 60 }}>{goalText(g.goal_value, picking.metric.unit_type)}</span>
-              <span style={{ flex: 1, fontSize: 12, color: '#6b7a8d' }}>
-                from {formatDateUS(g.effective_start_month)}
-                {g.effective_end_month ? ` to ${formatDateUS(g.effective_end_month)}` : ''}
-                {i === 0 && <strong style={{ color: '#9a6400' }}> · used by reports</strong>}
-              </span>
-              <button className="btn btn-sm btn-secondary" onClick={() => { setPicking(null); openGoal(g) }}>Edit</button>
-            </div>
-          ))}
-        </Modal>
-      )}
+      {/* ── APT-157: one team and metric, every goal it has ever had ────── */}
+      {schedule && (() => {
+        const { metric, team } = schedule
+        const rows = cellGoals[`${metric.id}:${team.id}`] ?? []
+        const runningNow = rows.filter((g) => goalPhase(g, today) === 'running')
+        const clash = runningNow.length > 1
+        return (
+          <Modal
+            title={`${metric.metric_name} — ${team.group_name}`}
+            onClose={() => setSchedule(null)}
+            footer={
+              <>
+                {isAdmin && (
+                  <button
+                    className="btn btn-secondary"
+                    style={{ marginRight: 'auto' }}
+                    onClick={() => { setSchedule(null); openExtraGoal(metric, team) }}
+                  >
+                    + Add another goal
+                  </button>
+                )}
+                <button className="btn btn-secondary" onClick={() => setSchedule(null)}>Close</button>
+              </>
+            }
+          >
+            {clash && (
+              <div style={{ background: '#fff4e5', border: '1px solid #f3cf9a', borderRadius: 6, padding: '10px 12px', fontSize: 12.5, marginBottom: 14 }}>
+                <strong>{runningNow.length} goals are running at the same time.</strong>
+                <div style={{ marginTop: 4 }}>
+                  While they overlap there is no telling which one a report will use, so the
+                  figures here cannot be trusted. {isAdmin
+                    ? <>Open whichever should not be running and either set an <strong>End Date</strong> or untick <strong>Active</strong>.</>
+                    : 'An administrator needs to sort them out.'}
+                </div>
+              </div>
+            )}
+
+            <table style={{ width: '100%', fontSize: 13 }}>
+              <thead>
+                <tr style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.04em', color: '#6b7a8d' }}>
+                  <th style={{ textAlign: 'left', padding: '0 0 6px' }}>Goal</th>
+                  <th style={{ textAlign: 'left', padding: '0 0 6px' }}>Period</th>
+                  <th style={{ textAlign: 'left', padding: '0 0 6px' }}>Status</th>
+                  {isAdmin && <th style={{ padding: '0 0 6px' }} />}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((g) => {
+                  const phase = goalPhase(g, today)
+                  const pill = {
+                    running:   { text: 'Running now', bg: '#e8f5ec', fg: '#1e7a43' },
+                    scheduled: { text: 'Starts later', bg: '#eef4ff', fg: '#2563eb' },
+                    ended:     { text: 'Ended',        bg: '#f2f4f7', fg: '#6b7a8d' },
+                    off:       { text: 'Turned off',   bg: '#f2f4f7', fg: '#9ca3af' },
+                  }[phase]
+                  const faded = phase === 'ended' || phase === 'off'
+                  return (
+                    <tr key={g.id} style={{ borderTop: '1px solid #f0f2f5' }}>
+                      <td style={{ padding: '9px 10px 9px 0', fontWeight: 600, whiteSpace: 'nowrap', color: faded ? '#9ca3af' : '#1a1a2e' }}>
+                        {goalText(g.goal_value, metric.unit_type)}
+                        {g.tolerance_value ? <span style={{ fontWeight: 400, color: '#6b7a8d' }}> ±{g.tolerance_value}</span> : null}
+                      </td>
+                      <td style={{ padding: '9px 10px 9px 0', color: faded ? '#9ca3af' : '#6b7a8d', whiteSpace: 'nowrap' }}>
+                        {g.effective_start_month ? formatDateUS(g.effective_start_month) : 'always'}
+                        {' → '}
+                        {g.effective_end_month ? formatDateUS(g.effective_end_month) : 'no end date'}
+                      </td>
+                      <td style={{ padding: '9px 10px 9px 0', whiteSpace: 'nowrap' }}>
+                        <span style={{ background: pill.bg, color: pill.fg, borderRadius: 20, padding: '2px 9px', fontSize: 11.5, fontWeight: 600 }}>
+                          {pill.text}
+                        </span>
+                        {clash && phase === 'running' && (
+                          <span style={{ color: '#9a6400', fontSize: 11.5, marginLeft: 6 }}>overlapping</span>
+                        )}
+                      </td>
+                      {isAdmin && (
+                        <td style={{ padding: '9px 0', textAlign: 'right' }}>
+                          <button
+                            className="btn btn-sm btn-secondary"
+                            onClick={() => { setSchedule(null); openGoal(g, { metric, team }) }}
+                          >
+                            Edit
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+
+            <p style={{ fontSize: 12, color: '#6b7a8d', marginTop: 14, marginBottom: 0 }}>
+              Each month is scored against whichever goal was running during that month, so ending
+              or adding a goal never changes a past report.
+              {isAdmin && ' Use + Add another goal to set a goal for a future period — give it a start date, and an end date if it should only run for a while.'}
+            </p>
+          </Modal>
+        )
+      })()}
 
       {/* ── One goal, as many teams as it fits ─────────────────────────── */}
       {adding && isAdmin && (
@@ -498,22 +655,36 @@ export default function AdminGoals() {
             </>
           }
         >
-          <div className="form-row">
-            <div className="form-group">
-              <label className="form-label">Team</label>
-              <select className="form-select" value={editing.group_id ?? ''} onChange={(e) => setEditing({ ...editing, group_id: e.target.value })}>
-                <option value="">— Select Team —</option>
-                {teams.map((t) => <option key={t.id} value={t.id}>{t.group_name}</option>)}
-              </select>
+          {/* APT-157: opened from a cell's timeline, so the team and metric are
+              settled — showing them as plain text keeps a new goal from being
+              saved against the wrong pair by a stray click */}
+          {editing.__from ? (
+            <div style={{ background: '#f7f8fa', borderRadius: 6, padding: '10px 12px', fontSize: 13, marginBottom: 14 }}>
+              <strong>{editing.__from.metric.metric_name}</strong> — {editing.__from.team.group_name}
+              {!editing.id && (
+                <div style={{ fontSize: 12, color: '#6b7a8d', marginTop: 3 }}>
+                  Give it a start date. Add an end date if it should only run for a set period.
+                </div>
+              )}
             </div>
-            <div className="form-group">
-              <label className="form-label">Metric</label>
-              <select className="form-select" value={editing.metric_id ?? ''} onChange={(e) => setEditing({ ...editing, metric_id: e.target.value })}>
-                <option value="">— Select Metric —</option>
-                {activeMetrics.map((m) => <option key={m.id} value={m.id}>{m.metric_name}</option>)}
-              </select>
+          ) : (
+            <div className="form-row">
+              <div className="form-group">
+                <label className="form-label">Team</label>
+                <select className="form-select" value={editing.group_id ?? ''} onChange={(e) => setEditing({ ...editing, group_id: e.target.value })}>
+                  <option value="">— Select Team —</option>
+                  {teams.map((t) => <option key={t.id} value={t.id}>{t.group_name}</option>)}
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Metric</label>
+                <select className="form-select" value={editing.metric_id ?? ''} onChange={(e) => setEditing({ ...editing, metric_id: e.target.value })}>
+                  <option value="">— Select Metric —</option>
+                  {activeMetrics.map((m) => <option key={m.id} value={m.id}>{m.metric_name}</option>)}
+                </select>
+              </div>
             </div>
-          </div>
+          )}
           <div className="form-row">
             <div className="form-group">
               <label className="form-label">Goal Value</label>
@@ -533,7 +704,7 @@ export default function AdminGoals() {
               />
             </div>
             <div className="form-group">
-              <label className="form-label">End Date <span style={{ fontSize: 11, color: '#9ca3af', fontWeight: 400 }}>(MM/DD/YYYY — leave blank if still active)</span></label>
+              <label className="form-label">End Date <span style={{ fontSize: 11, color: '#9ca3af', fontWeight: 400 }}>(MM/DD/YYYY — leave blank to run until replaced)</span></label>
               <DateInput
                 value={editing.effective_end_month}
                 onChange={(v) => setEditing({ ...editing, effective_end_month: v })}
