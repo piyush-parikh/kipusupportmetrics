@@ -164,6 +164,30 @@ function applyHistoricalGoals(rows, histGoals) {
   })
 }
 
+// APT-157: goals were only ever attached to rows that came back from the
+// scorecard. A month with no data has no such rows, so every Goal column read
+// blank even when goals were set — which made a goal dated in the future
+// impossible to check before it started. Fill in the goal on any row still
+// without one.
+//
+// The status is deliberately left alone: a goal with no actual value is
+// neither on nor off track, so it stays "No Data" and the Overall Rating,
+// On Track and Off Track counts are unchanged.
+function fillMissingGoals(rows, histGoals) {
+  if (!histGoals.length) return rows
+  const goalMap = {}
+  histGoals.forEach((g) => {
+    const key = g.metrics_definitions?.metric_key
+    if (key) goalMap[key] = g
+  })
+  return rows.map((row) => {
+    if (row.goal_value != null) return row
+    const g = goalMap[row.metric_key]
+    if (!g) return row
+    return { ...row, goal_value: g.goal_value, tolerance_value: g.tolerance_value }
+  })
+}
+
 // APT-135: "4 months in current role" from a hire date
 function formatTenure(fromDate) {
   if (!fromDate) return null
@@ -401,6 +425,8 @@ export default function AgentPerformance() {
   const [showInactive, setShowInactive] = useState(false)
 
   const [monthDetail, setMonthDetail] = useState([])
+  // APT-157: kept so goals can also be shown on a month that has no data yet
+  const [histGoals, setHistGoals] = useState([])
   const [yearDetail, setYearDetail]   = useState([])
   const [note, setNote]               = useState('')
   const [savedNote, setSavedNote]     = useState('')
@@ -496,6 +522,7 @@ export default function AgentPerformance() {
     ])
       .then(([sc, noteRow, histGoals, adjRows]) => {
         setMonthDetail(applyHistoricalGoals(sc, histGoals))
+        setHistGoals(histGoals ?? [])
         setNote(noteRow?.note_text ?? '')
         setSavedNote(noteRow?.note_text ?? '')
         setAdjustments(rowsToAdjustments(adjRows))
@@ -639,7 +666,8 @@ export default function AgentPerformance() {
   )
 
   // Merge produces a row for every display metric (placeholder when agent has no data for it)
-  const mergedRows = mergeMetrics(allMetrics, monthDetail)
+  // APT-157: and those placeholders still show the month's goal
+  const mergedRows = fillMissingGoals(mergeMetrics(allMetrics, monthDetail), histGoals)
 
   // APT-88: Apply per-agent adjustments — excluded metrics drop from the score,
   // custom goals recalculate on/off track for this agent+month only.
